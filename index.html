@@ -138,7 +138,7 @@ impl OutOfRange {
 
 // Generic over any Sensor; returns a
 // result: a Reading, or an error
-fn sample<T is Sensor>(s: view T, n: int)
+fn sample&lt;T is Sensor&gt;(s: view T, n: int)
     -> Reading ! OutOfRange {
   sum = 0.0;
   for i in 0..n { sum += s.read(); }
