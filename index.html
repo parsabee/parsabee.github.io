@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Parsa Bagheri — Senior Robotics Software Engineer</title>
+  <meta name="description" content="Parsa Bagheri is a Senior Robotics Software Engineer building real-time software for surgical robotics, compilers with LLVM/MLIR, and systems in C, C++, and Rust.">
+  <meta name="author" content="Parsa Bagheri">
+  <meta property="og:title" content="Parsa Bagheri — Senior Robotics Software Engineer">
+  <meta property="og:description" content="Real-time surgical robotics, compilers (LLVM/MLIR), and systems software in C, C++, and Rust.">
+  <meta property="og:type" content="profile">
+  <link rel="stylesheet" href="style.css">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "Person",
+    "name": "Parsa Bagheri",
+    "jobTitle": "Senior Robotics Software Engineer",
+    "worksFor": { "@type": "Organization", "name": "Johnson & Johnson" },
+    "alumniOf": { "@type": "CollegeOrUniversity", "name": "University of Oregon" },
+    "email": "mailto:parsabagheri2013@gmail.com",
+    "url": "https://parsabee.github.io/",
+    "sameAs": ["https://github.com/parsabee"],
+    "knowsAbout": [
+      "Robotics software", "Real-time systems", "Surgical robotics",
+      "Compiler implementation", "LLVM", "MLIR", "QNX",
+      "C", "C++", "Rust", "Python", "CUDA", "OpenCL",
+      "EtherCAT", "CANopen", "AI-assisted software engineering"
+    ]
+  }
+  </script>
+</head>
+<body>
+  <nav class="topnav">
+    <div class="topnav-inner">
+      <span class="brand">Parsa Bagheri</span>
+      <div class="switch" role="tablist" aria-label="Page sections">
+        <button class="seg active" role="tab" aria-selected="true" data-view="overview">Overview</button>
+        <button class="seg" role="tab" aria-selected="false" data-view="resume">Resume</button>
+      </div>
+    </div>
+  </nav>
+  <main>
+    <div class="view" id="view-overview">
+    <!-- ===== Hero ===== -->
+    <header class="hero">
+      <p class="kicker">Hello, I'm</p>
+      <h1>Parsa Bagheri</h1>
+      <p class="pitch">
+        I'm a software engineer with deep experience writing performant software.
+        My interests are: software running inside robots and on real-time
+        operating systems, compiler and programming-language design and implementation,
+        computer graphics and game engines, and large distributed software systems.
+        I'm also well versed in AI tooling —
+        and in getting it to build very complex software with carefully curated features.
+      </p>
+      <nav class="cta" aria-label="Contact links">
+        <a class="btn primary" href="mailto:parsabagheri2013@gmail.com">Get in touch</a>
+        <a class="btn" href="https://github.com/parsabee" target="_blank" rel="noopener">GitHub</a>
+        <a class="btn" href="https://www.linkedin.com/in/YOUR-LINKEDIN" target="_blank" rel="noopener">LinkedIn</a>
+      </nav>
+    </header>
+
+    <!-- ===== Projects ===== -->
+    <section id="projects">
+      <h2><span class="accent">01</span> Projects</h2>
+
+      <article class="project">
+        <div class="project-head">
+          <h3><a href="https://github.com/parsabee/PaykanLang" target="_blank" rel="noopener">PaykanLang</a></h3>
+          <span class="lang">C++ · LLVM/MLIR</span>
+        </div>
+        <p>A statically typed, compiled language for modern heterogeneous machines — memory-safe
+          and thread-safe by design, with no garbage collector, and async and parallel
+          primitives built into the language. Compiles through MLIR, inheriting its full
+          optimization pipeline on the way down to native code.</p>
+        <div class="windows">
+          <div class="window">
+            <div class="win-bar"><span class="dots"><i></i><i></i><i></i></span><span class="win-title">sensors.pkn</span></div>
+            <pre><code class="pkn">// sensors.pkn — a tiny sensor library
+
+enum Health { Ok, Degraded, Offline }
+
+fn label(h: Health) -> Str {
+  match h {                  // exhaustive
+    Ok       { return "ok"; }
+    Degraded { return "degraded"; }
+    Offline  { return "offline"; }
+  }
+}
+
+struct Reading {             // a value type
+  stamp: int;
+  value: float;
+}
+
+trait Sensor {
+  view fn name() -> Str;
+  view fn read() -> float;
+}
+
+class Device {
+  id: int;
+  view fn describe() -> Str {
+    return "device #" + Str(self.id);
+  }
+}
+
+// Inheritance, and a trait in the header
+class Imu extn Device is Sensor {
+  bias: float;
+
+  view fn name() -> Str { return "imu"; }
+  view fn read() -> float {
+    return 9.81 + self.bias;
+  }
+  view fn describe() -> Str {  // override
+    return "imu #" + Str(self.id);
+  }
+}
+
+impl Imu {
+  fn __init__(id: int, bias: float) {
+    __super__(id);
+    self.bias = bias;
+  }
+}
+
+// An error is a class with a trait
+class OutOfRange is Raisable {
+  value: float;
+}
+impl OutOfRange {
+  view fn message() -> Str {
+    return Str(self.value) + " out of range";
+  }
+}
+
+// Generic over any Sensor; returns a
+// result: a Reading, or an error
+fn sample<T is Sensor>(s: view T, n: int)
+    -> Reading ! OutOfRange {
+  sum = 0.0;
+  for i in 0..n { sum += s.read(); }
+  let v = sum / float(n);
+  if v > 100.0 { raise OutOfRange(v); }
+  return Reading(n, v);
+}</code></pre>
+          </div>
+          <div class="window">
+            <div class="win-bar"><span class="dots"><i></i><i></i><i></i></span><span class="win-title">main.pkn</span></div>
+            <pre><code class="pkn">// main.pkn — the telemetry pipeline
+import ::io;
+import sensors;
+
+class Stats {
+  published: atomic int;   // atomic cells
+  faults: atomic int;
+}
+
+// `try` passes the error up; the generic
+// sample() is instantiated with Imu here
+fn poll(id: int)
+    -> float ! sensors::OutOfRange {
+  let imu = sensors::Imu(id, 0.02);
+  let r = try sensors::sample(imu, 50);
+  return r.value;
+}
+
+// Every task sees the same frozen Stats.
+async fn publish(st: atomic shared Stats,
+                 id: int, n: int) -> int {
+  for i in 0..n {
+    // `match` takes the value or the error
+    match poll(id) {
+      v: float { st.published += 1; }
+      ! e: sensors::OutOfRange {
+        st.faults += 1;
+      }
+    }
+  }
+  return id;
+}
+
+fn main() -> int {
+  // Two tasks share one frozen object
+  let st: atomic shared = Stats(0, 0);
+  let a = publish(st, 1, 500);
+  let b = publish(st, 2, 500);
+  let ids = await a + await b;
+
+  // A mutex cell, written under its lock
+  let ref: mutex = sensors::Imu(9, 0.0);
+  lock ref as s: inout { s.bias += 0.01; }
+
+  // Forked across every core
+  smoothed = [0.0; 4096];
+  parallel for i in 0..4096 {
+    smoothed[i] = float(i % 64) * 0.5;
+  }
+
+  io::println("published "
+      + Str(st.published) + ", faults "
+      + Str(st.faults) + ", ids " + Str(ids));
+  return 0;
+}</code></pre>
+          </div>
+        </div>
+        <a class="card-link" href="https://github.com/parsabee/PaykanLang" target="_blank" rel="noopener">View on GitHub &rarr;</a>
+      </article>
+
+      <article class="project">
+        <div class="project-head">
+          <h3><a href="https://github.com/parsabee/StickShiftEngine" target="_blank" rel="noopener">Stick Shift Engine</a></h3>
+          <span class="lang">Rust · Metal / WebGPU</span>
+        </div>
+        <p>A from-scratch game engine with a rasterization pipeline targeting Metal on macOS and
+          WebGPU/WebAssembly in the browser — real-time shadows, weather, and lighting.</p>
+        <a class="card-link" href="https://github.com/parsabee/StickShiftEngine" target="_blank" rel="noopener">View on GitHub &rarr;</a>
+      </article>
+
+      <article class="project">
+        <div class="project-head">
+          <h3><a href="https://github.com/parsabee/0FFR4MP" target="_blank" rel="noopener">0FFR4MP</a></h3>
+          <span class="lang">Rust</span>
+        </div>
+        <p>An endless runner built end-to-end on Stick Shift Engine — traffic, rivals, police
+          chases, and weather, running natively on macOS and in the browser via WebAssembly.</p>
+        <div class="windows three">
+          <div class="window plain">
+            <img src="https://raw.githubusercontent.com/parsabee/0FFR4MP/main/docs/images/traffic.gif" alt="Weaving through the city's traffic at twice the speed, into a curve" loading="lazy">
+          </div>
+          <div class="window plain">
+            <img src="https://raw.githubusercontent.com/parsabee/0FFR4MP/main/docs/images/chase.gif" alt="A police chase at night in the rain, the cop's roof bar flashing" loading="lazy">
+          </div>
+          <div class="window plain">
+            <img src="https://raw.githubusercontent.com/parsabee/StickShiftEngine/main/docs/images/buildings.gif" alt="An elevated freeway curving between downtown towers, the buildings casting real-time shadows" loading="lazy">
+          </div>
+        </div>
+        <p class="project-links">
+          <a class="card-link" href="https://parsabee.github.io/0FFR4MP/" target="_blank" rel="noopener">Play in your browser &rarr;</a>
+          <a class="card-link" href="https://github.com/parsabee/0FFR4MP" target="_blank" rel="noopener">View on GitHub &rarr;</a>
+        </p>
+      </article>
+    </section>
+
+    </div>
+
+    <div class="view hidden" id="view-resume">
+    <!-- ===== Skills ===== -->
+    <section id="skills">
+      <h2><span class="accent">01</span> Skills</h2>
+
+      <div class="skill-group">
+        <h3>Languages</h3>
+        <ul class="tags">
+          <li>C</li><li>C++</li><li>Rust</li><li>Python</li>
+        </ul>
+      </div>
+
+      <div class="skill-group">
+        <h3>Areas of Expertise</h3>
+        <ul class="tags">
+          <li>Compiler design &amp; implementation</li>
+          <li>LLVM / MLIR</li>
+          <li>Robotic systems</li>
+          <li>C driver development on QNX</li>
+          <li>Performant C++ under real-time constraints</li>
+          <li>Real-time protocols: Ethernet, EtherCAT, CAN, CANopen</li>
+        </ul>
+      </div>
+
+      <div class="skill-group">
+        <h3>AI-Augmented Engineering</h3>
+        <ul class="tags">
+          <li>LLM agents &amp; MCP tooling</li>
+          <li>Agent harness design</li>
+          <li>Driving AI tools to build large, complex software</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- ===== Education ===== -->
+    <section id="education">
+      <h2><span class="accent">02</span> Education</h2>
+
+      <article class="entry">
+        <div class="entry-head">
+          <h3>University of Oregon</h3>
+          <span class="dates">Jan 2014 — Jun 2021</span>
+        </div>
+        <ol class="progression" reversed>
+          <li><strong>M.S. Computer Science</strong> <span class="dates">Apr 2019 — Jun 2021</span></li>
+          <li><strong>B.S. Computer Science</strong> <span class="dates">Jan 2014 — Jun 2018</span></li>
+        </ol>
+      </article>
+    </section>
+
+    <!-- ===== Experience ===== -->
+    <section id="experience">
+      <h2><span class="accent">03</span> Experience</h2>
+
+      <article class="entry">
+        <div class="entry-head">
+          <h3>Johnson &amp; Johnson <span class="divider">·</span> Surgical Robotics</h3>
+          <span class="dates">Oct 2022 — Present</span>
+        </div>
+        <ol class="progression" reversed>
+          <li><strong>Senior Robotics Software Engineer</strong> <span class="dates">Oct 2026 — Present</span></li>
+          <li><strong>Senior Software Engineer</strong> <span class="dates">Oct 2024 — Oct 2026</span></li>
+          <li><strong>Software Engineer</strong> <span class="dates">Oct 2022 — Oct 2024</span></li>
+        </ol>
+        <ul>
+          <li>Design and ship safety-critical, real-time software modules in C++ and drivers in QNX for a next-generation surgical robotic platform.</li>
+          <li>Diligently resolve real-time defects; qualify third-party hardware and software through systematic testing and analysis.</li>
+          <li>Led a cross-team migration of core libraries and containers to a new QNX release — coordinating schedules, dependencies, and validation across the platform.</li>
+          <li>Spearheaded an AI-powered system fault diagnostics tool: architected MCP tool suites and agent harnesses.</li>
+        </ul>
+      </article>
+
+      <article class="entry">
+        <div class="entry-head">
+          <h3>Luminous Computing</h3>
+          <span class="dates">Sep 2021 — Oct 2022</span>
+        </div>
+        <ol class="progression">
+          <li><strong>Software Engineer</strong> <span class="dates">Sep 2021 — Oct 2022</span></li>
+        </ol>
+        <ul>
+          <li>Built lowering and optimization passes in MLIR.</li>
+          <li>Implemented key stages of the lowering pipeline compiling TensorFlow models down to an in-house SoC.</li>
+        </ul>
+      </article>
+
+      <article class="entry">
+        <div class="entry-head">
+          <h3>University of Oregon <span class="divider">·</span> Graduate Employee</h3>
+          <span class="dates">Apr 2019 — Jun 2021</span>
+        </div>
+        <ol class="progression" reversed>
+          <li><strong>Research Assistant</strong> <span class="dates">Oct 2020 — Jun 2021</span></li>
+          <li><strong>Lab Instructor</strong> <span class="dates">Apr 2019 — Sep 2020</span></li>
+        </ol>
+        <ul>
+          <li>Implemented parallel algorithms in CUDA and OpenCL for HPC research.</li>
+          <li>Modernized in-house source-to-source CUDA code generators.</li>
+          <li>Profiled GPU workloads with NVIDIA tooling and built the Python visualizations that turned raw data into insight.</li>
+          <li>Designed and taught lab curricula for freshman- and sophomore-level CS courses in Python and C.</li>
+        </ul>
+      </article>
+    </section>
+
+    </div>
+
+    <footer>
+      <p>© 2026 Parsa Bagheri · <a href="https://github.com/parsabee" target="_blank" rel="noopener">github.com/parsabee</a> · <a href="mailto:parsabagheri2013@gmail.com">parsabagheri2013@gmail.com</a></p>
+    </footer>
+  </main>
+  <script>
+    // Overview / Resume switch
+    (function () {
+      var buttons = document.querySelectorAll('.seg');
+      function show(view) {
+        document.getElementById('view-overview').classList.toggle('hidden', view !== 'overview');
+        document.getElementById('view-resume').classList.toggle('hidden', view !== 'resume');
+        buttons.forEach(function (b) {
+          var on = b.dataset.view === view;
+          b.classList.toggle('active', on);
+          b.setAttribute('aria-selected', on ? 'true' : 'false');
+        });
+        history.replaceState(null, '', view === 'resume' ? '#resume' : '#');
+        window.scrollTo(0, 0);
+      }
+      buttons.forEach(function (b) {
+        b.addEventListener('click', function () { show(b.dataset.view); });
+      });
+      if (location.hash === '#resume') show('resume');
+    })();
+  </script>
+  <script>
+    // Minimal syntax highlighting for the PaykanLang samples.
+    document.querySelectorAll('code.pkn').forEach(function (block) {
+      var esc = block.textContent
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      block.innerHTML = esc.replace(
+        /(\/\/.*$)|("(?:[^"\\]|\\.)*")|\b(import|class|struct|impl|trait|enum|match|is|fn|async|await|parallel|lock|let|raise|try|view|inout|mutex|atomic|shared|extn|static|self|return|for|in|if|or|as|int|bool|float|Str|True|False)\b|\b(\d+(?:\.\d+)?)\b/gm,
+        function (m, com, str, kw, num) {
+          if (com) return '<span class="tok-com">' + com + '</span>';
+          if (str) return '<span class="tok-str">' + str + '</span>';
+          if (kw)  return '<span class="tok-kw">'  + kw  + '</span>';
+          return '<span class="tok-num">' + num + '</span>';
+        });
+    });
+  </script>
+</body>
+</html>
