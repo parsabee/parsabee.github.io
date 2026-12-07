@@ -81,70 +81,84 @@
 
 enum Health { Ok, Degraded, Offline }
 
-fn label(h: Health) -> Str {
-  match h {                  // exhaustive
-    Ok       { return "ok"; }
+fn label(h: Health) -&gt; Str {
+  match h {
+    // exhaustive
+    Ok { return "ok"; }
     Degraded { return "degraded"; }
-    Offline  { return "offline"; }
+    Offline { return "offline"; }
   }
 }
 
-struct Reading {             // a value type
+// Ok with no faults, Offline when most polls failed.
+fn health(faults: int, polls: int) -&gt; Health {
+  if faults == 0 { return Health::Ok; }
+  if faults * 2 &lt; polls { return Health::Degraded; }
+  return Health::Offline;
+}
+
+struct Reading {
+  // a value type
   stamp: int;
   value: float;
 }
 
+// The IMU's model: gravity, a fixed bias, and a
+// drift that grows with every tick.
+fn model(bias: float, drift: float, t: int) -&gt; float {
+  return 9.81 + bias + drift * float(t);
+}
+
 trait Sensor {
-  view fn name() -> Str;
-  view fn read() -> float;
+  view fn name() -&gt; Str;
+  view fn read(t: int) -&gt; float;
 }
 
 class Device {
   id: int;
-  view fn describe() -> Str {
-    return "device #" + Str(self.id);
-  }
+  view fn describe() -&gt; Str { return "device #" + Str(self.id); }
 }
 
 // Inheritance, and a trait in the header
 class Imu extn Device is Sensor {
   bias: float;
+  drift: float;              // added per tick
 
-  view fn name() -> Str { return "imu"; }
-  view fn read() -> float {
-    return 9.81 + self.bias;
-  }
-  view fn describe() -> Str {  // override
+  view fn name() -&gt; Str         { return "imu"; }
+  view fn read(t: int) -&gt; float { return model(self.bias, self.drift, t); }
+  view fn describe() -&gt; Str {
+    // override
     return "imu #" + Str(self.id);
   }
 }
 
 impl Imu {
-  fn __init__(id: int, bias: float) {
+  fn __init__(id: int, bias: float, drift: float) {
     __super__(id);
     self.bias = bias;
+    self.drift = drift;
   }
 }
 
 // An error is a class with a trait
 class OutOfRange is Raisable {
+  stamp: int;
   value: float;
 }
 impl OutOfRange {
-  view fn message() -> Str {
-    return Str(self.value) + " out of range";
+  view fn message() -&gt; Str {
+    return Str(self.value) + " out of range at t=" + Str(self.stamp);
   }
 }
 
-// Generic over any Sensor; returns a
-// result: a Reading, or an error
-fn sample&lt;T is Sensor&gt;(s: view T, n: int)
-    -> Reading ! OutOfRange {
+// Averages n reads from tick t on. Generic over
+// any T with a read(int) -&gt; float.
+fn sample&lt;T&gt;(s: view T, t: int, n: int, limit: float) -&gt; Reading ! OutOfRange {
   sum = 0.0;
-  for i in 0..n { sum += s.read(); }
+  for i in 0..n { sum += s.read(t + i); }
   let v = sum / float(n);
-  if v > 100.0 { raise OutOfRange(v); }
-  return Reading(n, v);
+  if v &gt; limit { raise OutOfRange(t, v); }
+  return Reading(t, v);
 }</code></pre>
           </div>
           <div class="window">
@@ -153,55 +167,91 @@ fn sample&lt;T is Sensor&gt;(s: view T, n: int)
 import ::io;
 import sensors;
 
+// The highest reading so far, and who made it. The
+// three fields change together, so they sit behind
+// one lock: no atomic can update them as a unit.
+class Peak {
+  value: float;
+  device: int;
+  stamp: int;
+}
+
 class Stats {
   published: atomic int;   // atomic cells
   faults: atomic int;
+  peak: mutex Peak;        // a cell reached under its lock
 }
 
-// `try` passes the error up; the generic
-// sample() is instantiated with Imu here
-fn poll(id: int)
-    -> float ! sensors::OutOfRange {
-  let imu = sensors::Imu(id, 0.02);
-  let r = try sensors::sample(imu, 50);
-  return r.value;
+fn limit() -&gt; float {
+  return 10.5;
 }
 
-// Every task sees the same frozen Stats.
-async fn publish(st: atomic shared Stats,
-                 id: int, n: int) -> int {
-  for i in 0..n {
-    // `match` takes the value or the error
-    match poll(id) {
-      v: float { st.published += 1; }
+// Polls one device over n windows of 50 ticks. Every
+// task shares the same frozen Stats and device.
+async fn publish(st: atomic shared Stats, dev: atomic shared sensors::Imu,
+    n: int) -&gt; int {
+  faults = 0;
+  for t in 0..n {
+    match sensors::sample(dev, t, 50, limit()) {
+      r: sensors::Reading {
+        st.published += 1;
+        lock st.peak as p: inout {
+          if r.value &gt; p.value {
+            p.value = r.value;
+            p.device = dev.id;
+            p.stamp = r.stamp;
+          }
+        }
+      }
       ! e: sensors::OutOfRange {
         st.faults += 1;
+        faults += 1;
       }
     }
   }
-  return id;
+  return faults;
 }
 
-fn main() -> int {
-  // Two tasks share one frozen object
-  let st: atomic shared = Stats(0, 0);
-  let a = publish(st, 1, 500);
-  let b = publish(st, 2, 500);
-  let ids = await a + await b;
+fn main() -&gt; int {
+  let st: atomic shared = Stats(0, 0, Peak(0.0, 0, 0));
+  let steady: atomic shared = sensors::Imu(1, 0.02, 0.0);
+  let warm: atomic shared = sensors::Imu(2, 0.10, 0.002);
+  let hot: atomic shared = sensors::Imu(3, 0.30, 0.004);
 
-  // A mutex cell, written under its lock
-  let ref: mutex = sensors::Imu(9, 0.0);
-  lock ref as s: inout { s.bias += 0.01; }
+  // Three tasks poll at once.
+  let n = 500;
+  let a = publish(st, steady, n);
+  let b = publish(st, warm, n);
+  let c = publish(st, hot, n);
+  let fa = await a;
+  let fb = await b;
+  let fc = await c;
 
-  // Forked across every core
-  smoothed = [0.0; 4096];
-  parallel for i in 0..4096 {
-    smoothed[i] = float(i % 64) * 0.5;
+  io::println(steady.describe() + ": "
+      + sensors::label(sensors::health(fa, n)));
+  io::println(warm.describe() + ": " + sensors::label(sensors::health(fb, n)));
+  io::println(hot.describe() + ": " + sensors::label(sensors::health(fc, n)));
+  io::println("published " + Str(st.published) + ", faults " + Str(st.faults));
+
+  lock st.peak as p: view {
+    io::println("peak " + Str(p.value) + " from #" + Str(p.device) + " at t="
+        + Str(p.stamp));
   }
 
-  io::println("published "
-      + Str(st.published) + ", faults "
-      + Str(st.faults) + ", ids " + Str(ids));
+  // When does the hot device's model cross the
+  // limit? Compute its curve on every core, then
+  // scan it.
+  let bias = hot.bias;
+  let drift = hot.drift;
+  curve = [0.0; 1024];
+  parallel for t in 0..1024 {
+    curve[t] = sensors::model(bias, drift, t);
+  }
+  first = -1;
+  for t in 0..1024 {
+    if first &lt; 0 and curve[t] &gt; limit() { first = t; }
+  }
+  io::println("hot crosses " + Str(limit()) + " at t=" + Str(first));
   return 0;
 }</code></pre>
           </div>
@@ -383,7 +433,7 @@ fn main() -> int {
       var esc = block.textContent
         .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
       block.innerHTML = esc.replace(
-        /(\/\/.*$)|("(?:[^"\\]|\\.)*")|\b(import|class|struct|impl|trait|enum|match|is|fn|async|await|parallel|lock|let|raise|try|view|inout|mutex|atomic|shared|extn|static|self|return|for|in|if|or|as|int|bool|float|Str|True|False)\b|\b(\d+(?:\.\d+)?)\b/gm,
+        /(\/\/.*$)|("(?:[^"\\]|\\.)*")|\b(import|class|struct|impl|trait|enum|match|is|fn|async|await|parallel|lock|let|raise|try|view|inout|mutex|atomic|shared|extn|static|self|return|for|in|if|or|and|as|int|bool|float|Str|True|False)\b|\b(\d+(?:\.\d+)?)\b/gm,
         function (m, com, str, kw, num) {
           if (com) return '<span class="tok-com">' + com + '</span>';
           if (str) return '<span class="tok-str">' + str + '</span>';
