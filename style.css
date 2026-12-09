@@ -434,12 +434,11 @@ h2 .accent {
 }
 
 .windows.three {
-  grid-template-columns: 1fr 1fr 1fr;
+  grid-template-columns: 1fr;
 }
 
 @media (max-width: 640px) {
-  .windows,
-  .windows.three {
+  .windows {
     grid-template-columns: 1fr;
   }
 }
